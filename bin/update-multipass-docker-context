@@ -1,16 +1,16 @@
 #!/bin/bash
 
-MULTIPASS_NAME=${MULTIPASS_NAME=workspace}
-DOCKER_CONTEXT=${DOCKER_CONTEXT=docker-vm}
+MULTIPASS_NAME=${MULTIPASS_NAME:-docker}
+MULTIPASS_CONTEXT=${MULTIPASS_CONTEXT:-multipass-docker}
 
-DOCKER_HOST="$(multipass info ${MULTIPASS_NAME} --format json | jq -r .info[\"${MULTIPASS_NAME}\"].ipv4[0])"
+MULTIPASS_HOST="$(multipass info "${MULTIPASS_NAME}" --format json | jq -r .info[\""${MULTIPASS_NAME}"\"].ipv4[0])"
 
-if [ "x$(docker context list -q | grep ^${DOCKER_CONTEXT}$)" != x${DOCKER_CONTEXT} ]; then
-        CONTEXT_MODE=create
-else
+if docker context list -q | grep ^"${MULTIPASS_CONTEXT}"$ ; then
         CONTEXT_MODE=update
+else
+        CONTEXT_MODE=create
 fi
 
 docker context \
-       ${CONTEXT_MODE} ${DOCKER_CONTEXT} \
-       --docker "host=tcp://${DOCKER_HOST}:2375"
+       ${CONTEXT_MODE} "${MULTIPASS_CONTEXT}" \
+       --docker "host=tcp://${MULTIPASS_HOST}:2375"

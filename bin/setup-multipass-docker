@@ -33,14 +33,19 @@ trap 'rm -rf ${CLOUD_INIT_CFG}' EXIT
 cat <<EOF > "${CLOUD_INIT_CFG}"
 #cloud-config
 
-groups:
-  - docker
+apt:
+  sources:
+    docker.list:
+      source: deb [arch=arm64] https://download.docker.com/linux/ubuntu \$RELEASE stable
+      keyid: 9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88
 
-package_update: true
+#package_update: true
 
 packages:
   - ca-certificates
-  - curl
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
 
 runcmd:
   # install Docker CE
@@ -50,24 +55,33 @@ runcmd:
   # configuration for direct connection from multipass host
   - |
     mkdir -p /etc/systemd/system/docker.service.d
-    cat <<EOF > /etc/systemd/system/docker.service.d/override.conf
+    cat <<EOM > /etc/systemd/system/docker.service.d/override.conf
     [Service]
     ExecStart=
     ExecStart=/usr/bin/dockerd -H tcp://0.0.0.0:2375 -H fd:// --containerd=/run/containerd/containerd.sock
-    EOF
+    EOM
   - systemctl daemon-reload
   - systemctl restart docker
+  - docker volume create portainer_data
+  - docker run -d -p 9000:9000 -p 90443:9443 --name portainer --restart=always -v /var/run/docker.sock:/var/run/docker.sock -v portainer_data:/data portainer/portainer-ce:latest
   - adduser ubuntu docker
 
 snap:
   commands:
     - [install, multipass-sshfs]
 
+groups:
+  - docker
+
 system_info:
   default_user:
+    groups: [docker]
     ssh_authorized_keys:
       - $(cat "${DEFAULT_PUB_ID_FILE}")
 EOF
+
+multipass delete "${MULTIPASS_NAME}"
+multipass purge
 
 multipass launch \
           -vv \
@@ -76,14 +90,14 @@ multipass launch \
           --disk ${MULTIPASS_DISK} \
           --memory  ${MULTIPASS_MEM} \
           --cloud-init "${CLOUD_INIT_CFG}" \
-          ${MULTIPASS_IMAGE}
+          "${MULTIPASS_IMAGE}"
 
-HOST="$(multipass info ${MULTIPASS_NAME} --format json | jq -r .info[\"${MULTIPASS_NAME}\"].ipv4[0])"
+MULTIPASS_HOST="$(multipass info "${MULTIPASS_NAME}" --format json | jq -r .info[\""${MULTIPASS_NAME}"\"].ipv4[0])"
 
-if [ "x$(docker context list -q | grep ^${MULTIPASS_CONTEXT}$)" != x${MULTIPASS_CONTEXT} ]; then
-        CONTEXT_MODE=create
-else
+if docker context list -q | grep ^"${MULTIPASS_CONTEXT}"$ ; then
         CONTEXT_MODE=update
+else
+        CONTEXT_MODE=create
 fi
 
 docker context \
